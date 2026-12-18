@@ -8,8 +8,8 @@ weight:
 ## Configuration
 
 <div className="config-wrapper"><div className="config">__name__: extends</div>
-<div className="config">__type__: array</div>
-<div className="config">__default__: []</div></div>
+<div className="config">__type__: string</div>
+<div className="config">__default__: ""</div></div>
 
 ```json showLineNumbers
 {
@@ -17,7 +17,7 @@ weight:
   "extra": {
     "violinist": {
 // highlight-next-line
-      "extends": []
+      "extends": ""
     }
   }
 }
@@ -25,28 +25,50 @@ weight:
 
 ## Explanation
 
-When you have many repositories that should behave the same way, copying the full Violinist configuration to every `composer.json` quickly becomes hard to maintain. The `extends` option lets you centralise your shared settings in one or more remote JSON documents and ask Violinist to import them before applying the project-specific overrides that live in the repository.
+When you have many repositories that should behave the same way, copying the full Violinist configuration to every `composer.json` quickly becomes hard to maintain. The `extends` option lets you keep your shared settings in one place and have each project import them, while still applying the project-specific settings that live in the repository.
 
-Each entry in the array can either reference a Composer package that exposes a Violinist configuration file or point to a relative path inside the repository. Violinist will fetch the configuration snippets in the order you list them, merge the keys they contain, and finally apply whatever options are defined directly inside the local `extra.violinist` block. Later entries, including the local configuration, always override values defined earlier in the list, allowing every project to keep its unique tweaks while inheriting the defaults that come from your shared templates.
+`extends` takes a **single string**. It is not an array, so you cannot list several sources next to each other. To combine several sources, [chain them](#chaining-multiple-sources): the configuration you extend can itself contain an `extends` key.
 
-Because extended configuration is resolved at runtime, you can update a central document and have every repository inherit the change the next time Violinist runs. When you share configuration through a Composer package, each project still needs to receive an updated version of that package—usually by running an automated dependency update such as a Violinist pull request—before the new settings take effect. This keeps large organisations aligned without requiring the same change to be repeated in dozens of composer files.
+The value can be either:
+
+- **A path to a JSON file**, relative to the file that contains the `extends` key. The file holds Violinist options at the top level, without the `extra.violinist` wrapper.
+- **The name of a Composer package** installed in your project's `vendor` directory. Violinist looks for a `violinist-config.json` file in the root of the package first. If there isn't one, it uses the `extra.violinist` block of the package's `composer.json`.
+
+More precisely, for `"extends": "X"` in a file located in the directory `DIR`, Violinist uses the first of these that exists:
+
+1. `DIR/X`
+2. `DIR/vendor/X/violinist-config.json`
+3. `DIR/vendor/X/composer.json` (the `extra.violinist` block)
+4. `<project root>/vendor/X/violinist-config.json`
+5. `<project root>/vendor/X/composer.json` (the `extra.violinist` block)
+
+If none of them exist, or the file is not valid JSON, the `extends` value is ignored and only the local configuration is used.
+
+When you share configuration through a Composer package, the settings come from the version of the package that is installed in your project. Each project therefore needs to receive an updated version of that package (usually through a Violinist pull request) before new settings take effect.
+
+## How values are merged
+
+Options set directly in your project always take precedence over options from the extended configuration. Keep these rules in mind:
+
+- **Values are replaced, not merged.** If both your project and the extended configuration set an array option such as `labels` or `blocklist`, the project's array replaces the extended one completely.
+- **A local value equal to the default does not override.** Violinist can't tell a value you set to the default apart from an option you never set. If the extended configuration sets `"automerge_method": "squash"` and your project sets `"automerge_method": "merge"` (the default), the project still ends up with `squash`.
 
 ## Example
 
-Imagine that your organisation has agreed on a default set of labels and automerge behaviour. You store those defaults in a small JSON file inside the repository at `.violinist/base.json`:
+Say your organisation has agreed on a default set of labels and automerge behaviour. You store those defaults in a JSON file inside the repository at `.violinist/base.json`:
 
 ```json showLineNumbers
 {
   "labels": [
-    "dependencies",
-    "automated"
+    "dependencies"
   ],
   "automerge": 1,
-  "automerge_method": "squash"
+  "automerge_method": "squash",
+  "branch_prefix": "violinist/"
 }
 ```
 
-Then each project can reference that shared configuration while still changing or extending whatever it needs:
+The project's `composer.json` then points to that file, and changes what it needs:
 
 ```json showLineNumbers
 {
@@ -54,51 +76,135 @@ Then each project can reference that shared configuration while still changing o
   "extra": {
     "violinist": {
 // highlight-start
-      "extends": [
-        ".violinist/base.json"
-      ],
+      "extends": ".violinist/base.json",
       "labels": [
         "dependencies",
         "needs-release"
       ],
-      "automerge_method": "merge"
+      "branch_prefix": "deps/"
 // highlight-end
     }
   }
 }
 ```
 
-In this example the project inherits the `automerge` value from the shared document, overrides the merge method to "merge", and adds an extra label next to the defaults that were defined globally.
+The resulting configuration for the project is:
 
-If you publish a reusable configuration through a Composer package, you can point `extends` at the package name. Violinist will read the `extra.violinist` block from that dependency's `composer.json` and merge it before applying the local overrides:
+- `labels`: `["dependencies", "needs-release"]`, the local array replaces the shared one
+- `automerge`: `1`, inherited
+- `automerge_method`: `"squash"`, inherited
+- `branch_prefix`: `"deps/"`, overridden locally
+
+### Sharing configuration through a Composer package
+
+To share the same configuration across many repositories, publish it as a Composer package. For example, a package called `acme/violinist-config` can contain just a `composer.json` with the shared settings in its `extra.violinist` block:
 
 ```json showLineNumbers
 {
+  "name": "acme/violinist-config",
   "extra": {
     "violinist": {
-      "extends": [
-        "acme/violinist-policies"
-      ]
+      "automerge": 1,
+      "automerge_method": "squash",
+      "labels": [
+        "dependencies"
+      ],
+      "commit_message_convention": "conventional"
     }
   }
 }
 ```
+
+Each project requires the package (typically as a dev dependency) and extends it by name:
+
+```json showLineNumbers
+{
+  "name": "company/project",
+  "require-dev": {
+    "acme/violinist-config": "^1.0"
+  },
+  "extra": {
+    "violinist": {
+// highlight-next-line
+      "extends": "acme/violinist-config"
+    }
+  }
+}
+```
+
+Violinist reads `vendor/acme/violinist-config/composer.json` and applies its `extra.violinist` block. Instead of `extra.violinist`, the package can also ship a `violinist-config.json` file in its root, with the options at the top level.
 
 ## Chaining multiple sources
 
-If you have several layers of defaults you can add as many entries to `extends` as you need. For example, the first entry might reference a package that publishes a shared configuration, and the second entry could reference a file that lives within the current repository. Violinist will read each source in sequence and merge the configuration so that the most specific file wins for overlapping keys:
+Since `extends` only accepts one value, you build layers by chaining: every configuration you extend can have its own `extends` key, which Violinist follows in turn. The closer a configuration is to your project, the higher its precedence.
 
-```json showLineNumbers
+For example, you could have a company-wide package `acme/violinist-common`, and a package for Drupal projects `acme/violinist-drupal` that builds on it.
+
+`acme/violinist-common` holds the defaults for every project:
+
+```json showLineNumbers title="vendor/acme/violinist-common/composer.json"
 {
+  "name": "acme/violinist-common",
   "extra": {
     "violinist": {
-      "extends": [
-        "vendor/shared-violinist-config",
-        ".violinist/team-overrides.json"
+      "automerge": 1,
+      "automerge_method": "squash",
+      "branch_prefix": "violinist/",
+      "commit_message_convention": "conventional",
+      "labels": [
+        "dependencies"
+      ],
+      "number_of_concurrent_updates": 5
+    }
+  }
+}
+```
+
+`acme/violinist-drupal` requires `acme/violinist-common`, extends it, and adds Drupal-specific settings:
+
+```json showLineNumbers title="vendor/acme/violinist-drupal/composer.json"
+{
+  "name": "acme/violinist-drupal",
+  "require": {
+    "acme/violinist-common": "^1.0"
+  },
+  "extra": {
+    "violinist": {
+// highlight-next-line
+      "extends": "acme/violinist-common",
+      "bundled_packages": {
+        "drupal/core-recommended": [
+          "drupal/core",
+          "drupal/core-composer-scaffold"
+        ]
+      },
+      "blocklist": [
+        "drupal/core",
+        "drupal/core-composer-scaffold"
       ]
     }
   }
 }
 ```
 
-This approach lets you compose a final configuration from multiple reusable building blocks, keeping your Violinist setup tidy even as the number of monitored projects grows.
+The project then only extends `acme/violinist-drupal`:
+
+```json showLineNumbers
+{
+  "name": "company/drupal-site",
+  "require-dev": {
+    "acme/violinist-drupal": "^1.0"
+  },
+  "extra": {
+    "violinist": {
+// highlight-next-line
+      "extends": "acme/violinist-drupal",
+      "number_of_concurrent_updates": 2
+    }
+  }
+}
+```
+
+The project gets the `bundled_packages` and `blocklist` from `acme/violinist-drupal`, the automerge, branch prefix, commit message and label settings from `acme/violinist-common`, and its own `number_of_concurrent_updates` of `2`, which overrides the `5` set in `acme/violinist-common`.
+
+Chains can mix packages and files. A package can, for example, point `extends` to a JSON file inside the package, and that file can in turn extend another package.
