@@ -1,0 +1,98 @@
+---
+title: "Private packages"
+---
+
+If your project depends on private packages, violinist needs to be able to download them when it checks for updates. You give it access by setting an environment variable called `COMPOSER_AUTH`. This is [a standard Composer variable](https://getcomposer.org/doc/03-cli.md#composer-auth), and contains the same JSON as an `auth.json` file.
+
+## When you need this
+
+Violinist already gives Composer the token it uses to access your project. If your private packages are on the same host as the project (for example both on github.com), and the user that added the project has access to them, you might not have to do anything.
+
+You need `COMPOSER_AUTH` if:
+
+- The packages are on a different host than the project, for example on Private Packagist or your own Composer repository.
+- The packages are on the same host, but the user that added the project does not have access to them.
+
+## Setting the variable
+
+Edit your project on violinist.io, and add a line to the field **Environment variables**:
+
+```
+COMPOSER_AUTH={"github-oauth":{"github.com":"YOUR_TOKEN"}}
+```
+
+Everything must be on one line, and there must not be any quotes around the JSON.
+
+If several projects need the same access, you can set the variable on the team instead. It is then used for all projects in the team. If a project sets the same variable, the one on the project is used. The two values are not combined, so the one on the project has to include everything the project needs.
+
+## Examples
+
+### GitHub
+
+```
+COMPOSER_AUTH={"github-oauth":{"github.com":"YOUR_TOKEN"}}
+```
+
+Use one of these types of personal access tokens:
+
+- A classic token with the `repo` scope.
+- A fine-grained token with read-only access to "Contents" for the repositories of the packages. A fine-grained token only works for one user or organization, so use a classic token if your packages belong to several.
+
+If your organization uses SAML single sign-on, a classic token also has to be authorized for the organization.
+
+### GitLab
+
+```
+COMPOSER_AUTH={"gitlab-token":{"gitlab.com":"YOUR_TOKEN"}}
+```
+
+The token needs the `read_api` or `api` scope. If you use a self-hosted GitLab, replace `gitlab.com` with your own domain. The domain must also be listed in [`gitlab-domains`](https://getcomposer.org/doc/06-config.md#gitlab-domains) in your `composer.json`.
+
+### Bitbucket
+
+```
+COMPOSER_AUTH={"http-basic":{"bitbucket.org":{"username":"you@example.com","password":"YOUR_API_TOKEN"}}}
+```
+
+The username is the email address of your Atlassian account, and the API token needs the `read:repository:bitbucket` scope. If your project is also on Bitbucket, use `http-basic` like here and not `bitbucket-oauth`, since the token violinist uses for your project would be used instead.
+
+### Private Packagist
+
+```
+COMPOSER_AUTH={"http-basic":{"repo.packagist.com":{"username":"token","password":"YOUR_TOKEN"}}}
+```
+
+### Other Composer repositories
+
+```
+COMPOSER_AUTH={"http-basic":{"composer.example.com":{"username":"YOUR_USERNAME","password":"YOUR_PASSWORD"}}}
+```
+
+### More than one host
+
+There can only be one `COMPOSER_AUTH`, so put all of the hosts in the same JSON:
+
+```
+COMPOSER_AUTH={"github-oauth":{"github.com":"YOUR_TOKEN"},"http-basic":{"repo.packagist.com":{"username":"token","password":"YOUR_OTHER_TOKEN"}}}
+```
+
+## If it does not work
+
+- **Check the name of the variable.** It must be exactly `COMPOSER_AUTH`. `X-Violinist-Provider-Token` is a header for the violinist API, and does nothing as an environment variable.
+- **Check the format.** The line must start with `COMPOSER_AUTH=`, without `export` in front. The value must be valid JSON on a single line, without quotes around it.
+- **Check that the token has access to all of the packages.** A token for `github.com` replaces the one violinist would otherwise use for packages on `github.com`. This means it needs access to all of your private packages there, not only the one that failed.
+- **Check the Composer version of the project.** With Composer 2.2, a `github-oauth` token for `github.com` is ignored if the project itself is on GitHub. The same goes for `http-basic` for `bitbucket.org` if the project is on Bitbucket. Either set **Composer version** to "Composer 2 (latest)" on the project, or give the user that added the project access to the packages.
+
+## On-prem / self hosted
+
+If you run the [update-check-runner](/self-hosting/getting-started) yourself, pass the variable to the container. Here you do need quotes, since the command is run in a shell:
+
+```bash
+docker run \
+  --pull=always \
+  -e "LICENCE_KEY=my_key" \
+  -e "PROJECT_URL=https://github.com/user/repo" \
+  -e "USER_TOKEN=YOUR_PROJECT_TOKEN" \
+  -e 'COMPOSER_AUTH={"github-oauth":{"github.com":"YOUR_TOKEN"}}' \
+  ghcr.io/violinist-dev/update-check-runner:8.3-multi-composer-2
+```
