@@ -27,3 +27,5 @@ Let's break that down:
 - `-e "PROJECT_URL=https://github.com/user/repo" \` this tells docker to run with the environment variable `PROJECT_URL` set to `https://github.com/user/repo`. This is the actual project you want to receive pull requests on.
 - `-e "USER_TOKEN=ghp_jYgGb_1npvkiHTdnM" \` this tells docker to run with the environment variable `USER_TOKEN` set to `ghp_jYgGb_1npvkiHTdnM`. This token is made up, and you will probably want to replace it with your own Personal Access Token (PAT) or similar.
 - `ghcr.io/violinist-dev/update-check-runner:8.3-multi-composer-2` this is the image we will use. In this example we are running the image for PHP version 8.3 with Composer 2. At the time of writing there are no other (major) Composer versions available.
+
+If your project depends on private packages, see [Private packages](/introduction/private-packages#on-prem--self-hosted) for how to give the container access to those.
